@@ -76,6 +76,7 @@
    "region": "India",
    "lat": 26.9124,
    "lon": 75.7873,
+   "mode": "square",
    "dist": 10000
   },
   {

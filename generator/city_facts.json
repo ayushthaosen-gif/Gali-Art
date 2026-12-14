@@ -28,6 +28,9 @@
  "pune": {
   "streetsKm": 4800
  },
+ "jaipur": {
+  "streetsKm": 6200
+ },
  "lucknow": {
   "streetsKm": 5700
  },
