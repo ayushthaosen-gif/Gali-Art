@@ -117,3 +117,6 @@ cd generator
 - One build runs at a time, so the OpenStreetMap server is not hammered. A new place is downloaded once, then cached in `generator/cache/`.
 - The server only listens on 127.0.0.1 and refuses other host names. Place search uses OpenStreetMap's Nominatim, one request a second.
 - Maps made here never touch the website: `print-files/` is git-ignored and the tool deletes the map-position files it creates.
+
+### Water
+Every print map now draws rivers, lakes and the sea, including square maps. `--water subtle` (default) is a soft tint of the line colour, `--water contrast` uses a second colour per theme (`WATER` in `make_poster.py`), `--water none` draws streets only. The same choice is in the local tool. The sea is worked out from OpenStreetMap coastlines (`load_sea` in `cleanup.py`, tests in `test_water.py`). The website preview does not show water yet.

@@ -89,6 +89,8 @@
       <div><label for="bleed">Bleed</label><select id="bleed"><option value="3" selected>3 mm (print shop)</option><option value="0">None</option></select></div>
       <div><label for="dpi">Resolution</label><select id="dpi"><option value="300" selected>300 dpi</option><option value="200">200 dpi</option><option value="150">150 dpi</option></select></div>
     </div>
+    <label for="water">Water (rivers, lakes, sea)</label>
+    <select id="water"><option value="subtle" selected>Subtle tint</option><option value="contrast">Contrast colour</option><option value="none">None, streets only</option></select>
     <label class="check"><input type="checkbox" id="mask"> Also save the map alone (white streets, transparent)</label>
   </fieldset>
 
@@ -215,7 +217,7 @@
   function params(preview) {
     var p = { city: $("#city").value, region: $("#region").value, lat: $("#lat").value, lon: $("#lon").value, mode: document.querySelector("[name=mode]:checked").value,
       place: $("#place").value, halfKm: $("#halfKm").value, theme: state.theme, size: $("#size").value, bleed: $("#bleed").value, dpi: $("#dpi").value,
-      cacheName: state.cacheName || "", mask: $("#mask").checked, year: $("#year").value, date: $("#date").value, detail: $("#detail").value, edition: $("#edition").value, markStyle: $("#markStyle").value };
+      cacheName: state.cacheName || "", water: $("#water").value, mask: $("#mask").checked, year: $("#year").value, date: $("#date").value, detail: $("#detail").value, edition: $("#edition").value, markStyle: $("#markStyle").value };
     if (state.mark) { p.mark = "yes"; p.markLat = state.mark.lat; p.markLon = state.mark.lon; }
     else if ($("#mark").value.trim()) p.markPending = true;
     return p;
@@ -256,7 +258,7 @@
     $("#city").value = p.city; $("#region").value = p.region; $("#lat").value = p.lat; $("#lon").value = p.lon; $("#halfKm").value = p.halfKm; $("#place").value = p.place || "";
     document.querySelector("[name=mode][value=" + p.mode + "]").checked = true; syncMode();
     state.cacheName = p.cacheName || ""; $("#lib").value = "";
-    state.theme = p.theme; drawThemes(); $("#size").value = p.size; $("#bleed").value = p.bleed; $("#dpi").value = p.dpi; $("#mask").checked = !!p.mask;
+    state.theme = p.theme; drawThemes(); $("#size").value = p.size; $("#bleed").value = p.bleed; $("#dpi").value = p.dpi; $("#mask").checked = !!p.mask; $("#water").value = p.water || "subtle";
     $("#year").value = p.year; $("#date").value = p.date || ""; $("#detail").value = p.detail || ""; $("#edition").value = p.edition || ""; $("#count").textContent = $("#detail").value.length;
     $("#markStyle").value = p.markStyle || "heart";
     if (p.mark) { state.mark = { lat: +p.markLat, lon: +p.markLon, name: "" }; $("#mark-pos").textContent = (+p.markLat).toFixed(5) + ", " + (+p.markLon).toFixed(5); } else { state.mark = null; $("#mark-pos").textContent = "None"; }

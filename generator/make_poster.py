@@ -54,6 +54,10 @@ THEMES = {
     "mono":       ("#D9D9D6", "#2B2B2B"),
 }
 
+# Water colour for --water contrast: a second colour per theme that still keeps the streets readable over it.
+WATER = {"blue": "#2C4F82", "dark-gold": "#1F3A52", "cream": "#B5CDD6", "forest": "#1B4A57",
+         "blush": "#BBD0D5", "midnight": "#1F406A", "terracotta": "#2F5D6B", "mono": "#ADBBC4"}
+
 # Poster sizes in inches (width, height). Keep in sync with sizes in ../config.js
 SIZES = {"a4": (8.27, 11.69), "a3": (11.69, 16.54), "18x24": (18.0, 24.0)}
 
@@ -323,7 +327,7 @@ def fmt_edition(text):
     return f"NO. {m.group(1)} / {m.group(2)}" if m else text.upper()
 
 
-def render(edges, L, theme, size_key, w_in, h_in, min_pt, formats, dpi, outdir, name, year, texts, bleed_mm, water=(), mark=None):
+def render(edges, L, theme, size_key, w_in, h_in, min_pt, formats, dpi, outdir, name, year, texts, bleed_mm, water=(), mark=None, water_style="subtle"):
     bg, fg = THEMES[theme]
     minor_c = mix(fg, bg, L["mix"]["minor"])
     Wp, Hp = w_in * 72.0, h_in * 72.0                       # trim size, points
@@ -365,7 +369,7 @@ def render(edges, L, theme, size_key, w_in, h_in, min_pt, formats, dpi, outdir, 
                 pts = list(ring.coords)
                 verts += pts
                 codes += [MPath.MOVETO] + [MPath.LINETO] * (len(pts) - 2) + [MPath.CLOSEPOLY]
-        ax.add_patch(PathPatch(MPath(verts, codes), facecolor=mix(bg, fg, L["mix"]["water"]),
+        ax.add_patch(PathPatch(MPath(verts, codes), facecolor=WATER[theme] if water_style == "contrast" else mix(bg, fg, L["mix"]["water"]),
                                edgecolor="none", zorder=0.5))
     for z, t in enumerate((5, 4, 3, 2, 1)):
         segs, widths = buckets[t]
@@ -498,7 +502,9 @@ def main():
     ap.add_argument("--max-tier", type=int, choices=range(1, 6), help="Keep road tiers up to N (1 major, 5 minor)")
     ap.add_argument("--no-cleanup", action="store_true", help="Skip fragment removal, boundary clip, Lutyens tier promotion and water")
     ap.add_argument("--min-fragment", type=float, default=200, help="Drop disconnected road clusters shorter than this many metres")
-    ap.add_argument("--no-water", action="store_true", help="Skip the river/lake tint (needs a boundary download the first time)")
+    ap.add_argument("--water", choices=["subtle", "contrast", "none"], default="subtle",
+                    help="Rivers, lakes and sea: a soft tint of the line colour, a second colour per theme, or not drawn")
+    ap.add_argument("--no-water", action="store_true", help="Same as --water none")
     ap.add_argument("--georef", action="store_true", help="Only record where the map sits on the earth (cache/georef/), without rendering")
     ap.add_argument("--out", default=str(HERE.parent / "assets"))
     args = ap.parse_args()
@@ -576,6 +582,8 @@ def main():
             ap.error("No road segments remain after filtering")
 
     water = []
+    if args.no_water:
+        args.water = "none"
     if not args.no_cleanup and not args.preview:
         from cleanup import clip_edges, drop_fragments
         if not args.point:
@@ -583,11 +591,22 @@ def main():
             boundary = load_boundary(args.place, edge_crs, HERE / "cache")
             edges, n = clip_edges(edges, boundary)
             print(f"Clipped {n:,} roads at the boundary")
-            if not args.no_water:
-                water = load_water(args.place, boundary, edge_crs, HERE / "cache")
-                print(f"{len(water):,} water polygons")
         edges, n = drop_fragments(edges, args.min_fragment)
         print(f"Dropped {n:,} segments in fragments under {args.min_fragment:g} m")
+        if args.water != "none" and not args.georef and edges:
+            from cleanup import load_sea, load_water
+            from shapely.geometry import box
+            xs, ys = [p[0] for c, _ in edges for p in c], [p[1] for c, _ in edges for p in c]
+            frame = box(min(xs), min(ys), max(xs), max(ys))     # exactly what the poster shows
+            if args.point:
+                key = f"{slugify(args.name or 'point')}-{args.point[0]:.3f}-{args.point[1]:.3f}-{args.dist}"
+                water = load_water(key, frame, edge_crs, HERE / "cache")
+            else:
+                key = args.place
+                water = load_water(args.place, boundary, edge_crs, HERE / "cache")
+            sea = load_sea(key, frame, edge_crs, HERE / "cache")
+            print(f"{len(water):,} water polygons, {len(sea):,} sea areas")
+            water = water + sea
 
     formats = [f.strip() for f in args.formats.split(",") if f.strip()]
     if not formats or any(f not in {"pdf", "png", "svg", "mask"} for f in formats):
@@ -607,7 +626,7 @@ def main():
             mx, my = Transformer.from_crs("EPSG:4326", edge_crs, always_xy=True).transform(args.mark[1], args.mark[0])
             mark = (mx, my, args.mark_style)
         render(edges, L, args.theme, size_key, w_in, h_in, args.min_width, formats, args.dpi,
-               Path(args.out), name, args.year, texts, args.bleed_mm, water, mark)
+               Path(args.out), name, args.year, texts, args.bleed_mm, water, mark, args.water)
 
 
 if __name__ == "__main__":

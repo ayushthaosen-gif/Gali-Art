@@ -177,6 +177,10 @@ def build_command(p, preview):
         if style not in STYLES:
             raise ValueError("Pick a marker shape.")
         cmd += ["--mark", f"{mlat:.6f}", f"{mlon:.6f}", "--mark-style", style]
+    water = str(p.get("water") or "subtle")
+    if water not in ("subtle", "contrast", "none"):
+        raise ValueError("Pick a water style.")
+    cmd += ["--water", water]
     detail = str(p.get("detail", "")).strip()
     if len(detail) > 40:
         raise ValueError("The detail line can be at most 40 characters.")
