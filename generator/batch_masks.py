@@ -99,7 +99,66 @@ def build(c, timeout_s):
     im = im.resize((1100, round(im.height * 1100 / im.width)), Image.LANCZOS)
     im.save(out, "WEBP", quality=80, method=6)
     png.unlink()
+    water = TMP / f"{c['id']}-2025-water.png"
+    if water.exists():
+        save_webp(water, ASSETS / f"{c['id']}-water.webp")
     return {"status": "ok", "mode": mode, "km2": km2 and round(km2), "resolved": shown, "kb": out.stat().st_size // 1024}
+
+
+NO_WATER = HERE / "cache" / "no_water.json"   # maps that have no water at all, so they are not asked for again
+
+
+def save_webp(png, out):
+    from PIL import Image
+    im = Image.open(png)
+    im.resize((1100, round(im.height * 1100 / im.width)), Image.LANCZOS).save(out, "WEBP", quality=80, method=6)
+    png.unlink()
+
+
+def water_all(cities, rounds):
+    """Build assets/<id>[-year]-water.webp for every website map that lacks one. Road data comes from cache; water and
+    coastline need the Overpass server, so failures are retried in later rounds."""
+    results = json.loads(RESULTS.read_text()) if RESULTS.exists() else {}
+    jobs = [("delhi", 2025, ["--place", "Delhi, India"], "delhi"),
+            ("delhi", 1995, ["--place", "Delhi, India", "--year", "1995", "--extent-auto", "--extent-threshold", "3500",
+                             "--extent-min-blob", "200"], "delhi-1995")]
+    for c in cities:
+        if (ASSETS / f"{c['id']}-lines.webp").exists():
+            square = c.get("mode") == "square" or results.get(c["id"], {}).get("mode", "boundary").startswith("square")
+            where = (["--point", str(c["lat"]), str(c["lon"]), "--dist", str(c.get("dist", DEFAULT_DIST))] if square
+                     else ["--place", c["place"]])
+            jobs.append((c["id"], 2025, where, c["id"]))
+    none = set(json.loads(NO_WATER.read_text())) if NO_WATER.exists() else set()
+    for attempt in range(1, rounds + 1):
+        left = [j for j in jobs if j[3] not in none and not (ASSETS / f"{j[3]}-water.webp").exists()]
+        if not left:
+            break
+        print(f"round {attempt}: {len(left)} maps to do", flush=True)
+        for cid, year, where, asset in left:
+            cmd = [sys.executable, str(HERE / "make_poster.py"), *where, "--name", cid, "--formats", "watermask", "--out", str(TMP)]
+            if "--year" not in where:
+                cmd += ["--year", str(year)]
+            try:
+                r = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True, timeout=900)
+            except subprocess.TimeoutExpired:
+                print(f"[{asset}] timed out", flush=True)
+                continue
+            png = TMP / f"{cid}-{year}-water.png"
+            if r.returncode == 0 and png.exists():
+                save_webp(png, ASSETS / f"{asset}-water.webp")
+                print(f"[{asset}] ok", flush=True)
+            elif r.returncode == 0:
+                none.add(asset)
+                NO_WATER.write_text(json.dumps(sorted(none)))
+                print(f"[{asset}] no water here", flush=True)
+            else:
+                last = (r.stderr or r.stdout).strip().splitlines()[-1]
+                print(f"[{asset}] failed: {last[:120]}", flush=True)
+                if "error:" in last and "Overpass" not in last and "overpass" not in last:   # a bug or bad option, not a busy server
+                    sys.exit("Stopping: this will not fix itself by waiting.")
+        time.sleep(60)
+    missing = [j[3] for j in jobs if j[3] not in none and not (ASSETS / f"{j[3]}-water.webp").exists()]
+    print("still missing:", missing or "none", flush=True)
 
 
 def write_config(cities):
@@ -115,6 +174,10 @@ def write_config(cities):
         fact_js = ("      facts: { " + ", ".join(f"{k}: {v}" for k, v in f.items()) + " },\n") if f else ""
         maps_js = ", ".join(f'"{y}": "{p}"' for y, p in c["maps"].items())
         mark_js = f',\n      markDemo: {c["markDemo"]}' if c.get("markDemo") else ""
+        have = {y: p.replace("-lines.webp", "-water.webp") for y, p in c["maps"].items()}
+        water_js = ", ".join(f'"{y}": "{p}"' for y, p in have.items() if (ASSETS.parent / p).exists())
+        if water_js:
+            mark_js = f",\n      water: {{ {water_js} }}" + mark_js
         rows.append(f'    {{ id: "{c["id"]}", name: "{c["name"]}", seed: {c["seed"]}, region: "{c["region"]}", '
                     f'lat: {c["lat"]}, lon: {c["lon"]},\n{fact_js}      maps: {{ {maps_js} }}{mark_js} }}')
     block = "  cities: [\n" + COMMENT + ",\n".join(rows) + "\n  ],"
@@ -156,6 +219,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="*", help="City ids to build")
     ap.add_argument("--write-config", action="store_true")
+    ap.add_argument("--water", action="store_true", help="Build the website water image for every map that lacks one")
+    ap.add_argument("--rounds", type=int, default=20, help="With --water: how many passes to make over failed maps")
     ap.add_argument("--georef", action="store_true", help="Record the geographic extent of every existing map (no downloads)")
     ap.add_argument("--timeout-min", type=int, default=45)
     ap.add_argument("--wait-min", type=int, default=60, help="Minutes to wait for the Overpass server to recover before skipping a city")
@@ -165,6 +230,8 @@ def main():
     cities = load_cities()
     if args.write_config:
         return write_config(cities)
+    if args.water:
+        return water_all(cities, args.rounds)
     if args.georef:
         return georef_all(cities)
     results = json.loads(RESULTS.read_text()) if RESULTS.exists() else {}

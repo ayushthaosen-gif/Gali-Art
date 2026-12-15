@@ -361,16 +361,7 @@ def render(edges, L, theme, size_key, w_in, h_in, min_pt, formats, dpi, outdir, 
     ax.set_xlim(min(allx), max(allx))
     ax.set_ylim(min(ally), max(ally))
     if water:  # river and lakes: a faint tint of the line colour, under all roads
-        from matplotlib.patches import PathPatch
-        from matplotlib.path import Path as MPath
-        verts, codes = [], []
-        for poly in water:
-            for ring in [poly.exterior, *poly.interiors]:
-                pts = list(ring.coords)
-                verts += pts
-                codes += [MPath.MOVETO] + [MPath.LINETO] * (len(pts) - 2) + [MPath.CLOSEPOLY]
-        ax.add_patch(PathPatch(MPath(verts, codes), facecolor=WATER[theme] if water_style == "contrast" else mix(bg, fg, L["mix"]["water"]),
-                               edgecolor="none", zorder=0.5))
+        ax.add_patch(water_patch(water, WATER[theme] if water_style == "contrast" else mix(bg, fg, L["mix"]["water"])))
     for z, t in enumerate((5, 4, 3, 2, 1)):
         segs, widths = buckets[t]
         if segs:
@@ -419,7 +410,20 @@ def write_georef(edges, crs, L, name, year):
     print("Saved", path)
 
 
-def render_mask(edges, L, outdir, name, year, width_px=1600, crs=None):
+def water_patch(water, colour):
+    """All water polygons (with their islands as holes) as one matplotlib patch."""
+    from matplotlib.patches import PathPatch
+    from matplotlib.path import Path as MPath
+    verts, codes = [], []
+    for poly in water:
+        for ring in [poly.exterior, *poly.interiors]:
+            pts = list(ring.coords)
+            verts += pts
+            codes += [MPath.MOVETO] + [MPath.LINETO] * (len(pts) - 2) + [MPath.CLOSEPOLY]
+    return PathPatch(MPath(verts, codes), facecolor=colour, edgecolor="none", zorder=0.5)
+
+
+def render_mask(edges, L, outdir, name, year, width_px=1600, crs=None, water=(), roads=True):
     """White streets on a transparent background, sized to the map box (layout map.aspect).
     The website recolours this per theme with an alpha mask. Drop it in assets/ and register it in
     config.js under the city's `maps`."""
@@ -435,26 +439,38 @@ def render_mask(edges, L, outdir, name, year, width_px=1600, crs=None):
             buckets[t][1].append(max(L["roads"]["min_pt"], L["roads"][f"t{t}"] * poster_w_pt))
     allx = [p[0] for t in buckets.values() for s in t[0] for p in s]
     ally = [p[1] for t in buckets.values() for s in t[0] for p in s]
-    fig = plt.figure(figsize=(mw_in, mh_in))
-    fig.patch.set_alpha(0)
-    ax = fig.add_axes([0, 0, 1, 1])
-    ax.patch.set_alpha(0)
-    ax.axis("off")
-    ax.set_aspect("equal", adjustable="box")
-    ax.set_anchor("N")  # same anchoring as the poster's map box
-    ax.set_xlim(min(allx), max(allx))
-    ax.set_ylim(min(ally), max(ally))
-    for z, t in enumerate((5, 4, 3, 2, 1)):
-        segs, widths = buckets[t]
-        if segs:
-            ax.add_collection(LineCollection(segs, colors="#FFFFFF", linewidths=widths,
-                                             capstyle="round", joinstyle="round", zorder=z + 1))
-    outdir.mkdir(parents=True, exist_ok=True)
-    path = outdir / f"{name}-{year}-lines.png"
-    fig.savefig(path, dpi=width_px / mw_in, transparent=True)
-    print("Saved", path)
-    plt.close(fig)
-    if crs is not None:
+    def canvas():
+        fig = plt.figure(figsize=(mw_in, mh_in))
+        fig.patch.set_alpha(0)
+        ax = fig.add_axes([0, 0, 1, 1])
+        ax.patch.set_alpha(0)
+        ax.axis("off")
+        ax.set_aspect("equal", adjustable="box")
+        ax.set_anchor("N")  # same anchoring as the poster's map box
+        ax.set_xlim(min(allx), max(allx))
+        ax.set_ylim(min(ally), max(ally))
+        return fig, ax
+
+    def save(fig, kind):
+        outdir.mkdir(parents=True, exist_ok=True)
+        path = outdir / f"{name}-{year}-{kind}.png"
+        fig.savefig(path, dpi=width_px / mw_in, transparent=True)
+        print("Saved", path)
+        plt.close(fig)
+
+    if roads:
+        fig, ax = canvas()
+        for z, t in enumerate((5, 4, 3, 2, 1)):
+            segs, widths = buckets[t]
+            if segs:
+                ax.add_collection(LineCollection(segs, colors="#FFFFFF", linewidths=widths,
+                                                 capstyle="round", joinstyle="round", zorder=z + 1))
+        save(fig, "lines")
+    if water:
+        fig, ax = canvas()
+        ax.add_patch(water_patch(water, "#FFFFFF"))
+        save(fig, "water")
+    if crs is not None and roads:
         write_georef(edges, crs, L, name, year)
 
 
@@ -609,16 +625,18 @@ def main():
             water = water + sea
 
     formats = [f.strip() for f in args.formats.split(",") if f.strip()]
-    if not formats or any(f not in {"pdf", "png", "svg", "mask"} for f in formats):
-        ap.error("formats must be a comma list of pdf,png,svg,mask")
+    if not formats or any(f not in {"pdf", "png", "svg", "mask", "watermask"} for f in formats):
+        ap.error("formats must be a comma list of pdf,png,svg,mask,watermask")
     print(f"Rendering {w_in} x {h_in} in ({int(w_in * args.dpi)}x{int(h_in * args.dpi)} px PNG at {args.dpi} dpi), "
           f"theme '{args.theme}', year {args.year} ...")
     if args.georef:
         write_georef(edges, edge_crs, L, name, args.year)
         return
-    if "mask" in formats:
-        render_mask(edges, L, Path(args.out), name, args.year, crs=edge_crs)
-        formats = [f for f in formats if f != "mask"]
+    if "mask" in formats or "watermask" in formats:     # website images: roads + water, or (watermask) water alone
+        render_mask(edges, L, Path(args.out), name, args.year, crs=edge_crs, water=water, roads="mask" in formats)
+        if not water:
+            print("No water to draw on this map")
+        formats = [f for f in formats if f not in ("mask", "watermask")]
     if formats:
         mark = None
         if args.mark:

@@ -2,7 +2,7 @@
   "use strict";
   var C = window.GALI_CONFIG;
   var $ = function (s) { return document.querySelector(s); };
-  var state = { city: C.defaults.city, theme: C.defaults.theme, size: C.defaults.size, era: C.defaults.era, frame: C.defaults.frame || "none", mat: false, detail: "none" };
+  var state = { city: C.defaults.city, theme: C.defaults.theme, size: C.defaults.size, era: C.defaults.era, frame: C.defaults.frame || "none", mat: false, detail: "none", water: C.defaults.water || "subtle" };
 
   function byId(list, id) { return list.filter(function (x) { return x.id === id; })[0] || list[0]; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -66,6 +66,8 @@
     var o = city ? { seed: city.seed, city: city.name, region: city.region, lat: city.lat, lon: city.lon, year: year }
                  : { seed: 99, city: "Your city", year: year };
     if (city && city.maps && city.maps[String(year)]) o.mapImage = city.maps[String(year)] + VQ; // real map for this city + year
+    if (o.mapImage && city.water && city.water[String(year)]) o.waterImage = city.water[String(year)] + VQ;
+    o.waterStyle = state.water;
     return o;
   }
   // "2026-02-14" -> "14 FEB 2026" (month abbreviation avoids 14/02 vs 02/14 confusion)
@@ -102,6 +104,9 @@
   fEra.addEventListener("change", function () { set({ era: fEra.value }); });
   $("#f-date").addEventListener("input", function () { render(); });
   fill($("#f-area"), C.areas, function (x) { return x.label; });
+  var fWater = $("#f-water");
+  fill(fWater, C.waters, function (x) { return x.label; });
+  fWater.addEventListener("change", function () { set({ water: fWater.value }); });
   fill($("#f-mark"), C.marks, function (x) { return x.label; });
   ["#f-area", "#f-mark", "#f-set"].forEach(function (id) { $(id).addEventListener("change", function () { render(); }); });
 
@@ -294,6 +299,8 @@
     $("#era-note").textContent = multiYear ? (C.eraNote || "") : "";
     picker.querySelectorAll("input").forEach(function (i) { i.checked = i.value === state.theme; });
     fSize.value = state.size; fCity.value = state.city;
+    fWater.value = state.water;
+    $("#water-wrap").classList.toggle("hidden", !o.waterImage);   // only offered where there is water to draw
     fill(fFrame, C.frames, function (f) { var p = framePrice(f, size); return f.name + (p ? " (+" + money(p) + ")" : ""); });
     fFrame.value = state.frame;
     $("#f-mat-wrap").classList.toggle("hidden", !frame.matAllowed);
@@ -398,7 +405,7 @@
     var size = byId(C.sizes, fSize.value), btn = $("#submit-btn");
     var payload = {
       brand: C.brand.name, city: fCity.value === "other" ? $("#f-other").value.trim() : byId(C.cities, fCity.value).name,
-      detail: detailText(cityOf(state.city), state.era), size: size.label, frame: byId(C.frames, fFrame.value).name + (state.mat && byId(C.frames, fFrame.value).matAllowed ? " with " + C.mat.name.toLowerCase() : ""), framePrice: framePrice(byId(C.frames, fFrame.value), size) + (state.mat && byId(C.frames, fFrame.value).matAllowed ? matPrice(size) : 0), theme: byId(C.themes, state.theme).name, mapYear: byId(C.eras, fEra.value).year, printDate: fmtDate($("#f-date").value),
+      detail: detailText(cityOf(state.city), state.era), size: size.label, frame: byId(C.frames, fFrame.value).name + (state.mat && byId(C.frames, fFrame.value).matAllowed ? " with " + C.mat.name.toLowerCase() : ""), framePrice: framePrice(byId(C.frames, fFrame.value), size) + (state.mat && byId(C.frames, fFrame.value).matAllowed ? matPrice(size) : 0), theme: byId(C.themes, state.theme).name, water: $("#water-wrap").classList.contains("hidden") ? "" : byId(C.waters, state.water).label, mapYear: byId(C.eras, fEra.value).year, printDate: fmtDate($("#f-date").value),
       name: $("#f-name").value.trim(), email: $("#f-email").value.trim(), notes: $("#f-notes").value.trim(),
       price: 0, currency: C.currency.code, submittedAt: new Date().toISOString(),
       pair: $("#f-set").checked, area: byId(C.areas, $("#f-area").value).label, centreOn: $("#f-area").value === "city" ? "" : $("#f-centre").value.trim(),
@@ -411,12 +418,12 @@
     var done = function () {
       show("Thanks, " + payload.name.split(" ")[0] + ". We've got your request and will email you at " + payload.email + " soon.");
       if (C.payment.link) { var a = $("#pay-link"); a.href = C.payment.link; a.textContent = C.payment.label; $("#pay-wrap").classList.remove("hidden"); }
-      form.reset(); state = { city: C.defaults.city, theme: C.defaults.theme, size: C.defaults.size, era: C.defaults.era, frame: C.defaults.frame || "none", mat: false, detail: "none" }; $("#other-city-wrap").classList.add("hidden"); clearFound("centre"); clearFound("mark"); render();
+      form.reset(); state = { city: C.defaults.city, theme: C.defaults.theme, size: C.defaults.size, era: C.defaults.era, frame: C.defaults.frame || "none", mat: false, detail: "none", water: C.defaults.water || "subtle" }; $("#other-city-wrap").classList.add("hidden"); clearFound("centre"); clearFound("mark"); render();
     };
     if (!C.form.endpoint) { // no order inbox configured: hand the request to the customer's email app instead of dropping it
       var lines = ["Order request (" + payload.brand + ")", "",
         "City: " + payload.city, "Map year: " + payload.mapYear, "Size: " + payload.size, "Frame: " + payload.frame,
-        payload.detail ? "Detail line: " + payload.detail : "", "Colour theme: " + payload.theme, payload.printDate ? "Print date: " + payload.printDate : "",
+        payload.detail ? "Detail line: " + payload.detail : "", "Colour theme: " + payload.theme, payload.water ? "Water: " + payload.water : "", payload.printDate ? "Print date: " + payload.printDate : "",
         payload.pair ? "Then & now pair: yes (2 posters: " + payload.mapYear + " and " + C.defaults.era + ")" : "",
         payload.area !== byId(C.areas, "city").label ? "Area: " + payload.area + ", centred on " + payload.centreOn + (payload.centreCoords ? " (" + payload.centreCoords + ")" : "") : "",
         payload.mark !== "none" ? "Marker: " + payload.mark + " at " + payload.markAt + (payload.markCoords ? " (" + payload.markCoords + ")" : "") : "",

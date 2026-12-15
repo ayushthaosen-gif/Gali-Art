@@ -19,7 +19,7 @@
     region: { size: 0.0155, track: 0.36 }, coords: { size: 0.014, track: 0.12, above: 0.011 },
     year: { size: 0.014, track: 0.12, above: 0.011 }, date: { size: 0.014, track: 0.12, above: 0.011 },
     detail: { size: 0.0165, track: 0.03, above: 0.026 }, mark: { size: 0.02, halo: 1.7 },
-    roads: { t1: 0.0016, t2: 0.0011, t5: 0.00042 }, mix: { minor: 0.30 }
+    roads: { t1: 0.0016, t2: 0.0011, t5: 0.00042 }, mix: { minor: 0.30, water: 0.18 }
   };
 
   function rng(seed) {
@@ -166,6 +166,13 @@
           '<rect x="' + f(bx) + '" y="' + f(by) + '" width="' + f(bx2 - bx) + '" height="' + f(by2 - by) + '" fill="none" stroke="' + line +
           '" stroke-width="' + f(0.004 * W) + '" stroke-dasharray="' + f(0.014 * W) + ' ' + f(0.009 * W) + '"/>';
       }
+      var waterLayer = ""; // rivers, lakes and sea: the same trick as the roads, painted first so streets and bridges stay on top
+      if (o.mapImage && o.waterImage && o.waterStyle !== "none") {
+        var wc = o.waterStyle === "contrast" && o.theme.water ? o.theme.water : mix(bg, line, L.mix.water || 0.18);
+        waterLayer = '<mask id="w' + id + '" maskUnits="userSpaceOnUse" x="0" y="0" width="' + f(MW) + '" height="' + f(MH) + '" mask-type="alpha" style="mask-type:alpha">' +
+          '<image href="' + esc(o.waterImage) + '" width="' + f(MW) + '" height="' + f(MH) + '" preserveAspectRatio="none"/></mask>' +
+          '<rect width="' + f(MW) + '" height="' + f(MH) + '" fill="' + wc + '" mask="url(#w' + id + ')"/>';
+      }
       var mapLayer;
       if (o.mapImage) { // real map: one white-lines-on-transparent image used as an alpha mask over the theme line colour
         mapLayer = '<mask id="m' + id + '" maskUnits="userSpaceOnUse" x="0" y="0" width="' + f(MW) + '" height="' + f(MH) + '" mask-type="alpha" style="mask-type:alpha">' +
@@ -182,7 +189,7 @@
         '<rect width="' + W + '" height="' + H + '" fill="' + bg + '"/>' +
         '<clipPath id="' + id + '"><rect width="' + f(MW) + '" height="' + f(MH) + '"/></clipPath>' +
         '<g transform="translate(' + f((W - MW) / 2) + " " + f(L.map.top * W) + ')">' +
-        mapLayer + boxLayer + markLayer +
+        waterLayer + mapLayer + boxLayer + markLayer +
         '</g>' +
         '<rect x="' + f(ft.rule.x) + '" y="' + f(ft.rule.y) + '" width="' + f(ft.rule.w) + '" height="' + f(Math.max(ft.rule.h, 0.3)) + '" fill="' + line + '"/>';
       ft.texts.forEach(function (t) {
